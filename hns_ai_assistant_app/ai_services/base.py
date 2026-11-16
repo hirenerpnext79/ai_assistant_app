@@ -37,9 +37,12 @@ class BaseAIService:
             records = item.get("data")
             error = item.get("error")
             if error:
+                sql_info = item.get("final_sql_query")
+                sql_html = f"<div style='margin-top: 6px; font-family: monospace; font-size: 11px; color: #475569; background: #f8fafc; padding: 6px 8px; border-radius: 4px; word-break: break-all;'><strong>Query:</strong> {frappe.utils.escape_html(sql_info)}</div>" if sql_info else ""
                 sections.append(
                     f"<div class='aak-table-container' style='margin: 8px 0; background: #ffffff; border: 1px solid #fee2e2; border-radius: 10px; padding: 12px 14px; color: #dc2626; font-size: 12.5px;'>"
                     f"<strong>Error querying {doctype}:</strong> {error}"
+                    f"{sql_html}"
                     f"</div>"
                 )
                 continue

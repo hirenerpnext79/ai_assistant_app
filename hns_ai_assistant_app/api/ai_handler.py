@@ -293,15 +293,32 @@ def has_user_doctype_permission(doctype: str, user: str) -> bool:
         return False
 
 
+def _verify_doctype_access(doctype: str, user: str) -> tuple:
+    if not frappe.db.exists("DocType", doctype):
+        return False, _("DocType {0} does not exist.").format(doctype)
+    if not has_user_doctype_permission(doctype, user):
+        return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
+    return True, ""
+
+
+def _collect_allowed_doctypes(matching_permissions: list) -> set:
+    allowed_doctypes = set()
+    for perm_doc in matching_permissions:
+        if not perm_doc.allowed_doctypes:
+            return {"*"}
+        for row in perm_doc.allowed_doctypes:
+            if row.document_type:
+                allowed_doctypes.add(row.document_type)
+    return allowed_doctypes
+
+
 def check_doctype_permission(provider_doc, doctype=None):
     user = frappe.session.user
     matching_permissions = get_matching_permissions_for_user(provider_doc, user)
 
     if matching_permissions is None:
-        if doctype and not frappe.db.exists("DocType", doctype):
-            return False, _("DocType {0} does not exist.").format(doctype)
-        if doctype and not has_user_doctype_permission(doctype, user):
-            return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
+        if doctype:
+            return _verify_doctype_access(doctype, user)
         return True, ""
 
     if not matching_permissions:
@@ -310,25 +327,9 @@ def check_doctype_permission(provider_doc, doctype=None):
     if not doctype:
         return True, ""
 
-    allowed_doctypes = set()
-    for perm_doc in matching_permissions:
-        if not perm_doc.allowed_doctypes:
-            if not frappe.db.exists("DocType", doctype):
-                return False, _("DocType {0} does not exist.").format(doctype)
-            if not has_user_doctype_permission(doctype, user):
-                return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
-            return True, ""
-
-        for row in perm_doc.allowed_doctypes:
-            if row.document_type:
-                allowed_doctypes.add(row.document_type)
-
-    if doctype in allowed_doctypes:
-        if not frappe.db.exists("DocType", doctype):
-            return False, _("DocType {0} does not exist.").format(doctype)
-        if not has_user_doctype_permission(doctype, user):
-            return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
-        return True, ""
+    allowed_doctypes = _collect_allowed_doctypes(matching_permissions)
+    if "*" in allowed_doctypes or doctype in allowed_doctypes:
+        return _verify_doctype_access(doctype, user)
 
     if frappe.is_table(doctype):
         return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
@@ -350,15 +351,7 @@ def get_all_allowed_doctypes(provider_doc):
     if not matching_permissions:
         return []
 
-    allowed_doctypes = set()
-    for perm_doc in matching_permissions:
-        if not perm_doc.allowed_doctypes:
-            return ["*"]
-
-        for row in perm_doc.allowed_doctypes:
-            if row.document_type:
-                allowed_doctypes.add(row.document_type)
-
+    allowed_doctypes = _collect_allowed_doctypes(matching_permissions)
     return sorted(list(allowed_doctypes))
 
 @frappe.whitelist()
