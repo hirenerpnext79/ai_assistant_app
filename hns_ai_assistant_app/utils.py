@@ -101,7 +101,10 @@ class ERPNextTools:
             "modified",
             "modified_by",
             "docstatus",
-            "idx"
+            "idx",
+            "parent",
+            "parentfield",
+            "parenttype"
         })
         return valid_fields
 

@@ -239,6 +239,60 @@ def get_matching_permissions_for_user(provider_doc, user=None):
     return matching_permissions
 
 
+def get_parent_doctypes(doctype: str) -> list:
+    try:
+        if not frappe.is_table(doctype):
+            return []
+
+        parents = set(
+            frappe.get_all(
+                "DocField",
+                filters={
+                    "fieldtype": ["in", ["Table", "Table MultiSelect"]],
+                    "options": doctype
+                },
+                pluck="parent",
+                distinct=True
+            )
+        )
+        custom_parents = frappe.get_all(
+            "Custom Field",
+            filters={
+                "fieldtype": ["in", ["Table", "Table MultiSelect"]],
+                "options": doctype
+            },
+            pluck="dt",
+            distinct=True
+        )
+        parents.update(custom_parents)
+        return sorted(list(parents))
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "Hns AI Assistant: get_parent_doctypes error")
+        return []
+
+
+def has_user_doctype_permission(doctype: str, user: str) -> bool:
+    try:
+        if not doctype or user == "Administrator":
+            return True
+
+        if frappe.is_table(doctype):
+            parents = get_parent_doctypes(doctype)
+            if not parents:
+                return frappe.has_permission(doctype, "read", user=user)
+
+            return any(
+                frappe.has_permission(parent, "read", user=user) or
+                frappe.has_permission(doctype, "read", user=user, parent_doctype=parent)
+                for parent in parents
+            )
+
+        return frappe.has_permission(doctype, "read", user=user)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "Hns AI Assistant: has_user_doctype_permission error")
+        return False
+
+
 def check_doctype_permission(provider_doc, doctype=None):
     user = frappe.session.user
     matching_permissions = get_matching_permissions_for_user(provider_doc, user)
@@ -246,7 +300,7 @@ def check_doctype_permission(provider_doc, doctype=None):
     if matching_permissions is None:
         if doctype and not frappe.db.exists("DocType", doctype):
             return False, _("DocType {0} does not exist.").format(doctype)
-        if doctype and user != "Administrator" and not frappe.has_permission(doctype, "read", user=user):
+        if doctype and not has_user_doctype_permission(doctype, user):
             return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
         return True, ""
 
@@ -261,7 +315,7 @@ def check_doctype_permission(provider_doc, doctype=None):
         if not perm_doc.allowed_doctypes:
             if not frappe.db.exists("DocType", doctype):
                 return False, _("DocType {0} does not exist.").format(doctype)
-            if user != "Administrator" and not frappe.has_permission(doctype, "read", user=user):
+            if not has_user_doctype_permission(doctype, user):
                 return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
             return True, ""
 
@@ -272,9 +326,12 @@ def check_doctype_permission(provider_doc, doctype=None):
     if doctype in allowed_doctypes:
         if not frappe.db.exists("DocType", doctype):
             return False, _("DocType {0} does not exist.").format(doctype)
-        if user != "Administrator" and not frappe.has_permission(doctype, "read", user=user):
+        if not has_user_doctype_permission(doctype, user):
             return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
         return True, ""
+
+    if frappe.is_table(doctype):
+        return False, _("You do not have permission to access {0} in ERPNext.").format(doctype)
 
     if allowed_doctypes:
         available_list = "<br>".join(sorted(allowed_doctypes))
